@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>VaultSpeed Artifact Builder</title>
+  <style>
+    :root { --bg:#f5f7fb; --panel:#fff; --accent:#1f6feb; --text:#0f172a; --muted:#6b7280; }
+    body { font-family: Arial, sans-serif; background: var(--bg); margin:0; color: var(--text); }
+    header { padding: 1.25rem 1.75rem; background: var(--panel); box-shadow: 0 1px 4px rgba(0,0,0,0.08); position: sticky; top:0; display:flex; align-items:center; gap:1rem; }
+    header img { height: 44px; }
+    main { padding: 1.75rem; max-width: 960px; margin: 0 auto; }
+    h1 { margin:0 0 .25rem 0; }
+    section { background: var(--panel); padding: 1.25rem; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.05); margin-bottom: 1rem; }
+    button { background: var(--accent); color: #fff; border: none; padding: .6rem 1rem; border-radius: 8px; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: not-allowed; }
+    select, input { padding: .5rem; border-radius: 6px; border: 1px solid #d4d7dc; min-width: 260px; }
+    ul { list-style: none; padding-left: 1rem; }
+    .muted { color: var(--muted); font-size: 0.95rem; }
+    .status { margin-top: .5rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="/static/vaultspeed-logo.svg" alt="VaultSpeed logo">
+    <h1>VaultSpeed Artifact Builder</h1>
+    <div class="muted">Login to VaultSpeed, select a generation, pick files, push to GitHub.</div>
+  </header>
+  <main>
+    <section>
+      <h3>0) Login to VaultSpeed</h3>
+      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <input id="base-url" placeholder="VaultSpeed base URL" size="28">
+        <input id="username" placeholder="Username" size="18">
+        <input id="password" type="password" placeholder="Password" size="18">
+        <button id="login">Login</button>
+        <span id="login-status" class="muted"></span>
+      </div>
+    </section>
+
+    <section>
+      <h3>1) Select project</h3>
+      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <select id="project"></select>
+        <button id="load-projects">Load projects</button>
+        <span id="project-status" class="muted"></span>
+      </div>
+    </section>
+
+    <section>
+      <h3>2) Select generation</h3>
+      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <select id="generation"></select>
+        <button id="load">Load files</button>
+        <span id="gen-status" class="muted"></span>
+      </div>
+    </section>
+
+    <section>
+      <h3>3) Pick files</h3>
+      <div id="files" class="muted">No generation loaded.</div>
+    </section>
+
+    <section>
+      <h3>4) Push to GitHub</h3>
+      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <input id="message" placeholder="Commit message" size="40">
+        <button id="push">Push selection</button>
+        <span id="push-status" class="muted status"></span>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const projectSelect = document.querySelector('#project');
+    const projectStatus = document.querySelector('#project-status');
+    const genSelect = document.querySelector('#generation');
+    const filesDiv = document.querySelector('#files');
+    const genStatus = document.querySelector('#gen-status');
+    const pushStatus = document.querySelector('#push-status');
+    const loginStatus = document.querySelector('#login-status');
+
+    const renderTree = (node) => {
+      const li = document.createElement('li');
+      if (node.type === 'file') {
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = node.path;
+        li.append(cb);
+        li.append(" " + node.name);
+      } else {
+        li.append(node.name);
+        const ul = document.createElement('ul');
+        (node.children || []).forEach(child => ul.append(renderTree(child)));
+        li.append(ul);
+      }
+      return li;
+    };
+
+    async function login() {
+      loginStatus.textContent = "Logging in...";
+      const res = await fetch('/api/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          base_url: document.querySelector('#base-url').value,
+          username: document.querySelector('#username').value,
+          password: document.querySelector('#password').value
+        })
+      });
+      if (!res.ok) {
+        loginStatus.textContent = "Login failed";
+        return;
+      }
+      loginStatus.textContent = "Login successful";
+      loadProjects();
+    }
+
+    async function loadProjects() {
+      projectStatus.textContent = "Loading projects...";
+      const res = await fetch('/api/projects');
+      if (!res.ok) {
+        projectStatus.textContent = "Failed to load projects (login required?)";
+        return;
+      }
+      const projects = await res.json();
+      projectSelect.innerHTML = projects.map(p => `<option value="${p.project_id}">${p.project_name || p.project_id}</option>`).join('');
+      projectStatus.textContent = `Loaded ${projects.length} projects`;
+      if (projects.length) {
+        await loadGenerations();
+      }
+    }
+
+    async function loadGenerations() {
+      genStatus.textContent = "Loading generations...";
+      const projectId = projectSelect.value;
+      if (!projectId) {
+        genStatus.textContent = "Select a project first.";
+        return;
+      }
+      const res = await fetch(`/api/generations?project_id=${encodeURIComponent(projectId)}`);
+      if (!res.ok) {
+        genStatus.textContent = "Failed to load generations (login/project required?)";
+        return;
+      }
+      const gens = await res.json();
+      genSelect.innerHTML = gens.map(g => {
+        const id = g.id || g.generationId || g.generation_id || "";
+        const label = g.name || g.releaseName || g.release || id;
+        return `<option value="${id}">${label}</option>`;
+      }).join('');
+      genStatus.textContent = `Loaded ${gens.length} generations`;
+    }
+
+    async function loadFiles() {
+      const genId = genSelect.value;
+      if (!genId) return;
+      filesDiv.textContent = "Loading files...";
+      const res = await fetch(`/api/generations/${genId}/files`);
+      if (!res.ok) {
+        filesDiv.textContent = "Failed to load files";
+        return;
+      }
+      const tree = await res.json();
+      const ul = document.createElement('ul');
+      (tree.children || []).forEach(child => ul.append(renderTree(child)));
+      filesDiv.innerHTML = "";
+      filesDiv.append(ul);
+    }
+
+    async function pushSelection() {
+      const genId = genSelect.value;
+      const checked = [...document.querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
+      if (!genId || checked.length === 0) {
+        pushStatus.textContent = "Select at least one file.";
+        return;
+      }
+      pushStatus.textContent = "Pushing...";
+      const res = await fetch('/api/push', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ generation_id: genId, files: checked, message: document.querySelector('#message').value })
+      });
+      pushStatus.textContent = res.ok ? "Pushed successfully" : "Push failed";
+    }
+
+    document.querySelector('#load-projects').onclick = loadProjects;
+    document.querySelector('#login').onclick = login;
+    document.querySelector('#load').onclick = loadFiles;
+    document.querySelector('#push').onclick = pushSelection;
+    loadProjects();
+  </script>
+</body>
+</html>
