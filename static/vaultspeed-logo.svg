@@ -1,11 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="320" height="80" viewBox="0 0 320 80" role="img" aria-label="VaultSpeed">
+<svg xmlns="http://www.w3.org/2000/svg" width="267" height="26" viewBox="0 0 267 26" role="img" aria-label="VaultSpeed">
   <defs>
-    <linearGradient id="g" x1="0%" y1="0%" x2="100%" y2="0%">
-      <stop offset="0%" stop-color="#1f6feb"/>
-      <stop offset="100%" stop-color="#00b8a9"/>
+    <linearGradient id="g1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#3b0aff"/>
+      <stop offset="50%" stop-color="#8c0edb"/>
+      <stop offset="100%" stop-color="#ff0000"/>
     </linearGradient>
   </defs>
-  <rect rx="12" ry="12" x="8" y="8" width="64" height="64" fill="url(#g)"/>
-  <path fill="#fff" d="M30 53 20 27h8l6 15 6-15h8l-10 26h-8z"/>
-  <text x="90" y="50" font-family="Arial, sans-serif" font-size="28" fill="#0f172a" font-weight="700">VaultSpeed</text>
+  <g fill="none" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+    <polyline stroke="url(#g1)" points="6,20 16,6 26,20 36,6 46,20 56,6"/>
+    <polyline stroke="url(#g1)" points="20,20 30,6 40,20 50,6 60,20 70,6"/>
+    <polyline stroke="url(#g1)" points="34,20 44,6 54,20 64,6 74,20 84,6"/>
+  </g>
+  <text x="96" y="19" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#000">VaultSpeed</text>
 </svg>

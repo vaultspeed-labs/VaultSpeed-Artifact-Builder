@@ -17,6 +17,7 @@
     ul { list-style: none; padding-left: 1rem; }
     .muted { color: var(--muted); font-size: 0.95rem; }
     .status { margin-top: .5rem; }
+    .dir-check { transform: scale(1.2); margin-right: 6px; border: 2px solid #0f172a; }
   </style>
 </head>
 <body>
@@ -40,16 +41,18 @@
     <section>
       <h3>1) Select project</h3>
       <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
-        <select id="project"></select>
-        <button id="load-projects">Load projects</button>
+        <select id="project" style="min-width:320px;"></select>
         <span id="project-status" class="muted"></span>
+      </div>
+      <div style="margin-top:.5rem;">
+        <button id="load-projects">Load Project Generations</button>
       </div>
     </section>
 
     <section>
       <h3>2) Select generation</h3>
       <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
-        <select id="generation"></select>
+        <select id="generation" multiple size="8" style="min-width:520px;"></select>
         <button id="load">Load files</button>
         <span id="gen-status" class="muted"></span>
       </div>
@@ -61,8 +64,19 @@
     </section>
 
     <section>
-      <h3>4) Push to GitHub</h3>
+      <h3>4) Build integrated artifact</h3>
       <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <input id="artifact-name" placeholder="Artifact name (root folder)" size="30">
+        <button id="integrate">Build Artifact</button>
+        <span id="integrate-status" class="muted status"></span>
+      </div>
+    </section>
+
+    <section>
+      <h3>5) Push to GitHub</h3>
+      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <input id="repo" placeholder="GitHub repo (owner/name)" size="28">
+        <input id="token" type="password" placeholder="GitHub token" size="28">
         <input id="message" placeholder="Commit message" size="40">
         <button id="push">Push selection</button>
         <span id="push-status" class="muted status"></span>
@@ -78,6 +92,7 @@
     const genStatus = document.querySelector('#gen-status');
     const pushStatus = document.querySelector('#push-status');
     const loginStatus = document.querySelector('#login-status');
+    const integrateStatus = document.querySelector('#integrate-status');
 
     const renderTree = (node) => {
       const li = document.createElement('li');
@@ -85,9 +100,22 @@
         const cb = document.createElement('input');
         cb.type = 'checkbox';
         cb.value = node.path;
+        cb.dataset.type = "file";
         li.append(cb);
         li.append(" " + node.name);
       } else {
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.value = node.path || node.name;
+        cb.dataset.type = "dir";
+        cb.className = "dir-check";
+        cb.addEventListener('change', (e) => {
+          const checked = e.target.checked;
+          li.querySelectorAll('input[type=checkbox]').forEach(childCb => {
+            childCb.checked = checked;
+          });
+        });
+        li.append(cb);
         li.append(node.name);
         const ul = document.createElement('ul');
         (node.children || []).forEach(child => ul.append(renderTree(child)));
@@ -123,12 +151,23 @@
         return;
       }
       const projects = await res.json();
-      projectSelect.innerHTML = projects.map(p => `<option value="${p.project_id}">${p.project_name || p.project_id}</option>`).join('');
-      projectStatus.textContent = `Loaded ${projects.length} projects`;
+      projects.sort((a, b) => {
+        const na = (a.project_name || a.name || "").toLowerCase();
+        const nb = (b.project_name || b.name || "").toLowerCase();
+        return na.localeCompare(nb);
+      });
+      projectSelect.innerHTML = projects.map(p => `<option value="${p.project_id}">${p.project_name || p.name || p.project_id}</option>`).join('');
+      projectStatus.textContent = `Loaded ${projects.length} projects (A→Z)`;
       if (projects.length) {
         await loadGenerations();
       }
     }
+
+    const parseDate = (val) => {
+      if (!val) return 0;
+      const d = new Date(val);
+      return isNaN(d.getTime()) ? 0 : d.getTime();
+    };
 
     async function loadGenerations() {
       genStatus.textContent = "Loading generations...";
@@ -142,20 +181,32 @@
         genStatus.textContent = "Failed to load generations (login/project required?)";
         return;
       }
-      const gens = await res.json();
+      let gens = await res.json();
+      gens = (gens || []).sort((a, b) => parseDate(b.generation_time || b.deployedAt || b.deploymentDate) - parseDate(a.generation_time || a.deployedAt || a.deploymentDate));
       genSelect.innerHTML = gens.map(g => {
         const id = g.id || g.generationId || g.generation_id || "";
-        const label = g.name || g.releaseName || g.release || id;
+        const deployType = g.deploy_type || g.deploymentType || "";
+        const targetType = g.target_type || g.targetType || "";
+        const genTime = g.generation_time || g.deployedAt || g.deploymentDate || "";
+        const fileName = g.filename || g.fileName || "";
+        const label = `${id} | deploy:${deployType || "-"} | target:${targetType || "-"} | time:${genTime || "-"} | file:${fileName || "-"}`;
         return `<option value="${id}">${label}</option>`;
       }).join('');
-      genStatus.textContent = `Loaded ${gens.length} generations`;
+      genStatus.textContent = `Loaded ${gens.length} generations (sorted recent → old)`;
     }
 
     async function loadFiles() {
-      const genId = genSelect.value;
-      if (!genId) return;
+      const selected = [...genSelect.selectedOptions].map(o => o.value);
+      if (!selected.length) {
+        filesDiv.textContent = "Select at least one generation.";
+        return;
+      }
       filesDiv.textContent = "Loading files...";
-      const res = await fetch(`/api/generations/${genId}/files`);
+      const res = await fetch(`/api/generations/files`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ generation_ids: selected })
+      });
       if (!res.ok) {
         filesDiv.textContent = "Failed to load files";
         return;
@@ -165,25 +216,57 @@
       (tree.children || []).forEach(child => ul.append(renderTree(child)));
       filesDiv.innerHTML = "";
       filesDiv.append(ul);
+      integrateStatus.textContent = "";
     }
 
     async function pushSelection() {
-      const genId = genSelect.value;
-      const checked = [...document.querySelectorAll('input[type=checkbox]:checked')].map(cb => cb.value);
-      if (!genId || checked.length === 0) {
-        pushStatus.textContent = "Select at least one file.";
+      const selectedGenIds = [...genSelect.selectedOptions].map(o => o.value);
+      const checked = [...document.querySelectorAll('input[data-type="file"]:checked')].map(cb => cb.value);
+      const artifactName = document.querySelector('#artifact-name').value;
+      if (!selectedGenIds.length || checked.length === 0 || !artifactName) {
+        pushStatus.textContent = "Select generations, files, and set an artifact name.";
         return;
       }
       pushStatus.textContent = "Pushing...";
       const res = await fetch('/api/push', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({ generation_id: genId, files: checked, message: document.querySelector('#message').value })
+        body: JSON.stringify({
+          generation_ids: selectedGenIds,
+          files: checked,
+          message: document.querySelector('#message').value,
+          github_repo: document.querySelector('#repo').value || undefined,
+          github_token: document.querySelector('#token').value || undefined,
+          artifact_name: artifactName
+        })
       });
       pushStatus.textContent = res.ok ? "Pushed successfully" : "Push failed";
     }
 
-    document.querySelector('#load-projects').onclick = loadProjects;
+    async function buildArtifact() {
+      const selectedGenIds = [...genSelect.selectedOptions].map(o => o.value);
+      const checked = [...document.querySelectorAll('input[data-type="file"]:checked')].map(cb => cb.value);
+      const artifactName = document.querySelector('#artifact-name').value;
+      if (!selectedGenIds.length || checked.length === 0 || !artifactName) {
+        integrateStatus.textContent = "Select generations, files, and set an artifact name.";
+        return;
+      }
+      integrateStatus.textContent = "Building artifact...";
+      const res = await fetch('/api/integrate', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          generation_ids: selectedGenIds,
+          files: checked,
+          artifact_name: artifactName
+        })
+      });
+      integrateStatus.textContent = res.ok ? `Artifact "${artifactName}" built.` : "Failed to build artifact";
+    }
+
+    document.querySelector('#load-projects').onclick = loadGenerations;
+    projectSelect.onchange = loadGenerations;
+    document.querySelector('#integrate').onclick = buildArtifact;
     document.querySelector('#login').onclick = login;
     document.querySelector('#load').onclick = loadFiles;
     document.querySelector('#push').onclick = pushSelection;

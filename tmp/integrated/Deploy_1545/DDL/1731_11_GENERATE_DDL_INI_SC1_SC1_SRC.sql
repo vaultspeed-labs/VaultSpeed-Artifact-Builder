@@ -1,0 +1,106 @@
+/*
+ __     __          _ _                           _      __  ___  __   __   
+ \ \   / /_ _ _   _| | |_ ___ ____   ___  ___  __| |     \ \/ _ \/ /  /_/   
+  \ \ / / _` | | | | | __/ __|  _ \ / _ \/ _ \/ _` |      \/ / \ \/ /\      
+   \ V / (_| | |_| | | |_\__ \ |_) |  __/  __/ (_| |      / / \/\ \/ /      
+    \_/ \__,_|\__,_|_|\__|___/ .__/ \___|\___|\__,_|     /_/ \/_/\__/       
+                             |_|                                            
+
+Vaultspeed version: 5.7.4.21, generation date: 2025/12/29 16:36:25
+DV_NAME: CN - Release: CHANGE LOAD_CYCLE_ID TO DV_LOAD_CYCLE_ID(2) - Comment: CHANGE LOAD_CYCLE_ID TO DV_LOAD_CYCLE_ID - Release date: 2025/07/23 11:58:16, 
+SRC_NAME: SC1 - Release: SC1(5) - Comment: Add reference table province - Release date: 2025/03/24 10:37:25
+ */
+
+/* DROP TABLES */
+
+-- START
+
+PRINT 'DROP TABLE [SC1_SRC].[ADDRESS]'
+IF OBJECT_ID('[SC1_SRC].[ADDRESS]', 'U') IS NOT NULL
+DROP TABLE [SC1_SRC].[ADDRESS];
+PRINT 'DROP TABLE [SC1_SRC].[CUSTOMER]'
+IF OBJECT_ID('[SC1_SRC].[CUSTOMER]', 'U') IS NOT NULL
+DROP TABLE [SC1_SRC].[CUSTOMER];
+PRINT 'DROP TABLE [SC1_SRC].[CUSTOMER_ADDRESS]'
+IF OBJECT_ID('[SC1_SRC].[CUSTOMER_ADDRESS]', 'U') IS NOT NULL
+DROP TABLE [SC1_SRC].[CUSTOMER_ADDRESS];
+PRINT 'DROP TABLE [SC1_SRC].[CUSTOMER_DETAIL]'
+IF OBJECT_ID('[SC1_SRC].[CUSTOMER_DETAIL]', 'U') IS NOT NULL
+DROP TABLE [SC1_SRC].[CUSTOMER_DETAIL];
+PRINT 'DROP TABLE [SC1_SRC].[PROVINCE]'
+IF OBJECT_ID('[SC1_SRC].[PROVINCE]', 'U') IS NOT NULL
+DROP TABLE [SC1_SRC].[PROVINCE];
+
+-- END
+
+
+/* CREATE TABLES */
+
+-- START
+
+
+PRINT 'CREATE TABLE [SC1_SRC].[ADDRESS]'
+CREATE TABLE [SC1_SRC].[ADDRESS]
+(
+    [ADDRESS_ID] INT
+   ,[CUSTOMER_ID] INT
+   ,[STREET] VARCHAR(765)
+   ,[CITY] VARCHAR(300)
+   ,[STATE] VARCHAR(300)
+   ,[COUNTRY] VARCHAR(300)
+   ,[POSTAL_CODE] VARCHAR(60)
+);
+
+
+
+PRINT 'CREATE TABLE [SC1_SRC].[CUSTOMER]'
+CREATE TABLE [SC1_SRC].[CUSTOMER]
+(
+    [CUSTOMER_ID] INT
+   ,[CUSTOMER_CODE] VARCHAR(30)
+   ,[CUSTOMER_FIRST_NAME] VARCHAR(750)
+   ,[CUSTOMER_LAST_NAME] VARCHAR(750)
+);
+
+
+
+PRINT 'CREATE TABLE [SC1_SRC].[CUSTOMER_ADDRESS]'
+CREATE TABLE [SC1_SRC].[CUSTOMER_ADDRESS]
+(
+    [CUSTOMER_ID] INT
+   ,[ADDRESS_ID] INT
+   ,[TYPE] VARCHAR(150)
+);
+
+
+
+PRINT 'CREATE TABLE [SC1_SRC].[CUSTOMER_DETAIL]'
+CREATE TABLE [SC1_SRC].[CUSTOMER_DETAIL]
+(
+    [CUSTOMER_ID] INT
+   ,[CUSTOMER_CODE] VARCHAR(150)
+   ,[CUSTOMER_NAME] VARCHAR(300)
+   ,[EMAIL] VARCHAR(300)
+   ,[PHONE_NUMBER] VARCHAR(60)
+   ,[ADDRESS] VARCHAR(765)
+   ,[CITY] VARCHAR(300)
+   ,[COUNTRY] VARCHAR(300)
+   ,[POSTAL_CODE] VARCHAR(60)
+   ,[DATE_OF_BIRTH] DATE
+);
+
+
+
+PRINT 'CREATE TABLE [SC1_SRC].[PROVINCE]'
+CREATE TABLE [SC1_SRC].[PROVINCE]
+(
+    [POSTAL_CODE] VARCHAR(60)
+   ,[CITY] VARCHAR(600)
+   ,[PROVINCE] VARCHAR(600)
+);
+
+
+
+-- END
+
+

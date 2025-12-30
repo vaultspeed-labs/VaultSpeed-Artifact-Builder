@@ -1,0 +1,72 @@
+CREATE PROCEDURE [CN_Synapse_project_PROC].[BV_ETL_PIT_ADDRESS_LOAD_DETAIL_HUB_PIT_LOAD_DETAILED] 
+
+AS 
+/*
+ __     __          _ _                           _      __  ___  __   __   
+ \ \   / /_ _ _   _| | |_ ___ ____   ___  ___  __| |     \ \/ _ \/ /  /_/   
+  \ \ / / _` | | | | | __/ __|  _ \ / _ \/ _ \/ _` |      \/ / \ \/ /\      
+   \ V / (_| | |_| | | |_\__ \ |_) |  __/  __/ (_| |      / / \/\ \/ /      
+    \_/ \__,_|\__,_|_|\__|___/ .__/ \___|\___|\__,_|     /_/ \/_/\__/       
+                             |_|                                            
+
+Vaultspeed version: 5.7.4.21, generation date: 2025/12/29 15:37:33
+DV_NAME: CN - Release: CHANGE LOAD_CYCLE_ID TO DV_LOAD_CYCLE_ID(2) - Comment: CHANGE LOAD_CYCLE_ID TO DV_LOAD_CYCLE_ID - Release date: 2025/07/23 09:58:16, 
+BV release: init(1) - Comment: initial release - Release date: 2025/07/23 11:58:43, 
+SRC_NAME: SC1 - Release: SC1(5) - Comment: Add reference table province - Release date: 2025/03/24 09:37:25
+ */
+
+
+BEGIN 
+
+BEGIN -- POINT_IN_TIME
+
+	WITH [SSDV_TGT] AS 
+	( 
+		SELECT 
+			  [SAT_SRC1].[ADDRESS_HKEY] AS [ADDRESS_HKEY]
+			, [SAT_SRC1].[LOAD_DATE] AS [SNAPSHOT_DTTM]
+		FROM [CN_RDV].[SAT_SC1_ADDRESS] [SAT_SRC1]
+	)
+	, [PIT_CHECK] AS 
+	( 
+		SELECT 
+			  [PIT_TGT].[ADDRESS_HKEY] AS [ADDRESS_HKEY]
+			, [PIT_TGT].[SNAPSHOT_DTTM] AS [SNAPSHOT_DTTM]
+		FROM [CN_BDV].[PIT_ADDRESS_LOAD_DETAIL] [PIT_TGT]
+	)
+	INSERT INTO [CN_BDV].[PIT_ADDRESS_LOAD_DETAIL](
+		 [PIT_HKEY]
+		,[ADDRESS_HKEY]
+		,[ADDRESS_ID_BK]
+		,[SNAPSHOT_DTTM]
+		,[END_SNAPSHOT_DTTM]
+		,[SATEL_ADDRESS_HKEY]
+		,[SATEL_LOAD_DATE]
+	)
+	SELECT 
+		  UPPER(CONVERT(VARCHAR(40),HASHBYTES('SHA1',CONVERT(VARCHAR(MAX),  [HUB_SRC].[ADDRESS_HKEY] + '\#' +
+			CONVERT(VARCHAR(MAX), [SSDV_TGT].[SNAPSHOT_DTTM], 21) )),2)) AS [PIT_HKEY]
+		, [HUB_SRC].[ADDRESS_HKEY] AS [ADDRESS_HKEY]
+		, [HUB_SRC].[ADDRESS_ID_BK] AS [ADDRESS_ID_BK]
+		, [SSDV_TGT].[SNAPSHOT_DTTM] AS [SNAPSHOT_DTTM]
+		, COALESCE(LEAD([SSDV_TGT].[SNAPSHOT_DTTM])OVER(PARTITION BY [HUB_SRC].[ADDRESS_HKEY] ORDER BY [SSDV_TGT].[SNAPSHOT_DTTM])
+			, CONVERT(DATETIME2, '31/12/2999 23:59:59', 103)) AS [END_SNAPSHOT_DTTM]
+		, COALESCE([SAT_TGT1].[ADDRESS_HKEY],[UNSAT_TGT1].[ADDRESS_HKEY]) AS [SATEL_ADDRESS_HKEY]
+		, COALESCE([SAT_TGT1].[LOAD_DATE],[UNSAT_TGT1].[LOAD_DATE]) AS [SATEL_LOAD_DATE]
+	FROM [CN_RDV].[HUB_ADDRESS] [HUB_SRC]
+	INNER JOIN [SSDV_TGT] [SSDV_TGT] ON  [SSDV_TGT].[ADDRESS_HKEY] = [HUB_SRC].[ADDRESS_HKEY]
+	LEFT OUTER JOIN [PIT_CHECK] [PIT_CHECK] ON  [PIT_CHECK].[PIT_OBJECT_H_KEY] = [HUB_SRC].[ADDRESS_HKEY] AND [SSDV_TGT].[SNAPSHOT_DTTM] = [PIT_CHECK].[SNAPSHOT_DTTM]
+	LEFT OUTER JOIN [CN_RDV].[SAT_SC1_ADDRESS] [SAT_TGT1] ON  [HUB_SRC].[ADDRESS_HKEY] = [SAT_TGT1].[ADDRESS_HKEY] AND [SSDV_TGT].[SNAPSHOT_DTTM] >= [SAT_TGT1].[LOAD_DATE] AND 
+		[SSDV_TGT].[SNAPSHOT_DTTM] < [SAT_TGT1].[LOAD_END_DATE]
+	INNER JOIN [SC1_MTD].[MTD_EXCEPTION_RECORDS] [MEX_SRC] ON  [MEX_SRC].[RECORD_TYPE] = 'U'
+	INNER JOIN [CN_RDV].[SAT_SC1_ADDRESS] [UNSAT_TGT1] ON  CONVERT(int, [MEX_SRC].[DV_LOAD_CYCLE_ID]) = [UNSAT_TGT1].[DV_LOAD_CYCLE_ID]
+	WHERE  [PIT_CHECK].[PIT_OBJECT_H_KEY] is null
+	;
+END;
+
+
+
+END;
+
+ 
+ 
