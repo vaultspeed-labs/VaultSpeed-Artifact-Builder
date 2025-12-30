@@ -7,7 +7,7 @@ from typing import Dict, List, Optional
 
 import git
 import httpx
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import File, FastAPI, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -53,6 +53,10 @@ class IntegrateRequest(BaseModel):
     generation_ids: List[str]
     files: List[str]
     artifact_name: str
+
+
+def _artifact_dir(artifact_name: str) -> Path:
+    return WORK_ROOT / "integrated" / artifact_name
 
 
 _vaultspeed_lock = threading.Lock()
@@ -251,11 +255,10 @@ def _copy_selected(gen_roots: Dict[str, Path], repo_path: Path, files: List[str]
         shutil.copy2(src, dest)
 
 
-def _integrate_files(gen_roots: Dict[str, Path], ddl_flags: Dict[str, bool], files: List[str], artifact_name: str) -> Path:
+def _integrate_files(gen_roots: Dict[str, Path], folder_map: Dict[str, str], files: List[str], artifact_name: str) -> Path:
     if not artifact_name:
         raise HTTPException(400, "artifact_name is required for integration")
-    integrated_root = WORK_ROOT / "integrated"
-    artifact_dir = integrated_root / artifact_name
+    artifact_dir = _artifact_dir(artifact_name)
     _safe_rmtree(artifact_dir)
     artifact_dir.mkdir(parents=True, exist_ok=True)
     single_key = list(gen_roots.keys())[0] if len(gen_roots) == 1 else None
@@ -278,9 +281,10 @@ def _integrate_files(gen_roots: Dict[str, Path], ddl_flags: Dict[str, bool], fil
             raise HTTPException(400, f"Selected file not found: {rel}")
         if src.is_dir():
             raise HTTPException(400, f"Directories cannot be selected directly: {rel}")
-        base = artifact_dir / ("DDL" if ddl_flags.get(gen_id) else "")
-        # Strip generation prefix from DDL filenames (e.g., 1731_x.sql -> x.sql)
-        if ddl_flags.get(gen_id) and rel_path.name.startswith(f"{gen_id}_"):
+        folder = folder_map.get(gen_id) or ""
+        base = artifact_dir / folder if folder else artifact_dir
+        # Strip generation prefix from DDL/FMC filenames (e.g., 1731_x.sql -> x.sql)
+        if folder in {"DDL", "FMC"} and rel_path.name.startswith(f"{gen_id}_"):
             new_name = rel_path.name[len(f"{gen_id}_") :]
             dest = base / rel_path.parent / new_name
         else:
@@ -366,7 +370,7 @@ async def integrate(payload: IntegrateRequest):
         raise HTTPException(400, "files are required")
 
     gen_roots: Dict[str, Path] = {}
-    ddl_flags: Dict[str, bool] = {}
+    folder_map: Dict[str, str] = {}
     for gid in payload.generation_ids:
         gen_dir = GENERATION_ROOT / str(gid)
         if not gen_dir.exists():
@@ -374,10 +378,38 @@ async def integrate(payload: IntegrateRequest):
         gen_roots[str(gid)] = _resolve_generation_root(gen_dir)
         info = await _get_generation_info(str(gid))
         gen_type = str(info.get("deploy_type") or info.get("target_type") or "").upper()
-        ddl_flags[str(gid)] = gen_type == "DDL"
+        if gen_type == "DDL":
+            folder_map[str(gid)] = "DDL"
+        elif gen_type == "FMC":
+            folder_map[str(gid)] = "FMC"
 
-    integrated_root = _integrate_files(gen_roots, ddl_flags, payload.files, payload.artifact_name)
+    integrated_root = _integrate_files(gen_roots, folder_map, payload.files, payload.artifact_name)
     return JSONResponse(_build_tree(integrated_root))
+
+
+@app.post("/api/upload-sql")
+async def upload_sql(
+    artifact_name: str = Form(...),
+    category: str = Form(...),
+    files: List[UploadFile] = File(...),
+):
+    if category not in {"run_before", "run_after"}:
+        raise HTTPException(400, "category must be run_before or run_after")
+    artifact_dir = _artifact_dir(artifact_name)
+    if not artifact_dir.exists():
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+    target_dir = artifact_dir / ("run_before" if category == "run_before" else "run_after")
+    target_dir.mkdir(parents=True, exist_ok=True)
+    saved = []
+    for upload in files:
+        if not upload.filename.lower().endswith(".sql"):
+            continue
+        dest = target_dir / upload.filename
+        with dest.open("wb") as f:
+            content = await upload.read()
+            f.write(content)
+        saved.append(dest.name)
+    return {"saved": saved}
 
 
 @app.post("/api/push")
@@ -386,18 +418,27 @@ async def push_generation(payload: PushRequest):
         raise HTTPException(400, "generation_ids are required")
     if not payload.artifact_name:
         raise HTTPException(400, "artifact_name is required")
-    gen_roots: Dict[str, Path] = {}
-    ddl_flags: Dict[str, bool] = {}
-    for gid in payload.generation_ids:
-        gen_dir = GENERATION_ROOT / str(gid)
-        if not gen_dir.exists():
-            await _download_generation(str(gid), gen_dir)
-        gen_roots[str(gid)] = _resolve_generation_root(gen_dir)
-        info = await _get_generation_info(str(gid))
-        gen_type = str(info.get("deploy_type") or info.get("target_type") or "").upper()
-        ddl_flags[str(gid)] = gen_type == "DDL"
+    artifact_dir = _artifact_dir(payload.artifact_name)
 
-    integrated_root = _integrate_files(gen_roots, ddl_flags, payload.files, payload.artifact_name)
+    integrated_root: Path
+    if artifact_dir.exists():
+        integrated_root = artifact_dir
+    else:
+        gen_roots: Dict[str, Path] = {}
+        folder_map: Dict[str, str] = {}
+        for gid in payload.generation_ids:
+            gen_dir = GENERATION_ROOT / str(gid)
+            if not gen_dir.exists():
+                await _download_generation(str(gid), gen_dir)
+            gen_roots[str(gid)] = _resolve_generation_root(gen_dir)
+            info = await _get_generation_info(str(gid))
+            gen_type = str(info.get("deploy_type") or info.get("target_type") or "").upper()
+            if gen_type == "DDL":
+                folder_map[str(gid)] = "DDL"
+            elif gen_type == "FMC":
+                folder_map[str(gid)] = "FMC"
+
+        integrated_root = _integrate_files(gen_roots, folder_map, payload.files, payload.artifact_name)
     repo_path = _clone_repo(repo=payload.github_repo, token=payload.github_token)
     for file_path in _collect_files(integrated_root):
         rel = file_path.relative_to(integrated_root.parent)  # include artifact folder

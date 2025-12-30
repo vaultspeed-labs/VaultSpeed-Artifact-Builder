@@ -73,7 +73,23 @@
     </section>
 
     <section>
-      <h3>5) Push to GitHub</h3>
+      <h3>5) Add custom SQL (optional)</h3>
+      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-bottom:.5rem;">
+        <label class="muted" for="run-before-file">Run before:</label>
+        <input id="run-before-file" type="file" accept=".sql" multiple>
+        <button id="upload-before">Upload to run before</button>
+        <span id="before-status" class="muted status"></span>
+      </div>
+      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <label class="muted" for="run-after-file">Run after:</label>
+        <input id="run-after-file" type="file" accept=".sql" multiple>
+        <button id="upload-after">Upload to run after</button>
+        <span id="after-status" class="muted status"></span>
+      </div>
+    </section>
+
+    <section>
+      <h3>6) Push to GitHub</h3>
       <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
         <input id="repo" placeholder="GitHub repo (owner/name)" size="28">
         <input id="token" type="password" placeholder="GitHub token" size="28">
@@ -93,6 +109,8 @@
     const pushStatus = document.querySelector('#push-status');
     const loginStatus = document.querySelector('#login-status');
     const integrateStatus = document.querySelector('#integrate-status');
+    const beforeStatus = document.querySelector('#before-status');
+    const afterStatus = document.querySelector('#after-status');
 
     const renderTree = (node) => {
       const li = document.createElement('li');
@@ -243,6 +261,27 @@
       pushStatus.textContent = res.ok ? "Pushed successfully" : "Push failed";
     }
 
+    async function uploadFiles(category) {
+      const artifactName = document.querySelector('#artifact-name').value;
+      const input = category === 'run_before' ? document.querySelector('#run-before-file') : document.querySelector('#run-after-file');
+      const statusEl = category === 'run_before' ? beforeStatus : afterStatus;
+      if (!artifactName) {
+        statusEl.textContent = "Set artifact name first.";
+        return;
+      }
+      if (!input.files.length) {
+        statusEl.textContent = "Choose one or more .sql files.";
+        return;
+      }
+      const fd = new FormData();
+      fd.append('artifact_name', artifactName);
+      fd.append('category', category);
+      Array.from(input.files).forEach(f => fd.append('files', f));
+      statusEl.textContent = "Uploading...";
+      const res = await fetch('/api/upload-sql', { method: 'POST', body: fd });
+      statusEl.textContent = res.ok ? "Uploaded" : "Upload failed";
+    }
+
     async function buildArtifact() {
       const selectedGenIds = [...genSelect.selectedOptions].map(o => o.value);
       const checked = [...document.querySelectorAll('input[data-type="file"]:checked')].map(cb => cb.value);
@@ -267,6 +306,8 @@
     document.querySelector('#load-projects').onclick = loadGenerations;
     projectSelect.onchange = loadGenerations;
     document.querySelector('#integrate').onclick = buildArtifact;
+    document.querySelector('#upload-before').onclick = () => uploadFiles('run_before');
+    document.querySelector('#upload-after').onclick = () => uploadFiles('run_after');
     document.querySelector('#login').onclick = login;
     document.querySelector('#load').onclick = loadFiles;
     document.querySelector('#push').onclick = pushSelection;
