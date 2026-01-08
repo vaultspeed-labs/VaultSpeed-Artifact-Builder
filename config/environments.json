@@ -1,0 +1,8 @@
+{
+  "environments": [
+    { "order": 1, "name": "DEV" },
+    { "order": 2, "name": "TEST" },
+    { "order": 3, "name": "ACC" },
+    { "order": 4, "name": "PROD" }
+  ]
+}

@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import threading
@@ -55,8 +56,24 @@ class IntegrateRequest(BaseModel):
     artifact_name: str
 
 
+class BundleRequest(BaseModel):
+    artifact_name: str
+    environments: List[str]
+
+
 def _artifact_dir(artifact_name: str) -> Path:
     return WORK_ROOT / "integrated" / artifact_name
+
+
+def _load_environments() -> List[Dict]:
+    config_path = Path("config") / "environments.json"
+    if not config_path.exists():
+        return []
+    data = json.loads(config_path.read_text(encoding="utf-8"))
+    envs = data.get("environments", [])
+    if envs and isinstance(envs[0], str):
+        return [{"order": i + 1, "name": name} for i, name in enumerate(envs)]
+    return envs
 
 
 _vaultspeed_lock = threading.Lock()
@@ -220,13 +237,27 @@ def _build_tree(root: Path, prefix: str = "") -> Dict:
     return tree
 
 
+def _normalize_repo(repo: Optional[str]) -> str:
+    if not repo:
+        return GITHUB_REPO
+    repo = repo.strip()
+    if repo.startswith("http://") or repo.startswith("https://"):
+        return repo
+    return f"https://github.com/{repo}"
+
+
 def _clone_repo(repo: Optional[str] = None, token: Optional[str] = None) -> Path:
-    repo_to_use = repo or GITHUB_REPO
+    repo_to_use = _normalize_repo(repo)
     token_to_use = token or GITHUB_TOKEN
     if not token_to_use or not repo_to_use:
         raise HTTPException(500, "GITHUB_TOKEN or GITHUB_REPO missing")
     _safe_rmtree(REPO_ROOT)
-    repo_url = f"https://{token_to_use}:x-oauth-basic@github.com/{repo_to_use}.git"
+    if repo_to_use.startswith("http://") or repo_to_use.startswith("https://"):
+        repo_url = repo_to_use
+    else:
+        repo_url = f"https://github.com/{repo_to_use}.git"
+    if repo_url.startswith("https://"):
+        repo_url = repo_url.replace("https://", f"https://{token_to_use}:x-oauth-basic@")
     repo = git.Repo.clone_from(repo_url, REPO_ROOT, branch=DEFAULT_BRANCH)
     return Path(repo.working_tree_dir)
 
@@ -299,6 +330,32 @@ def _collect_files(root: Path) -> List[Path]:
     return [p for p in root.rglob("*") if p.is_file()]
 
 
+def _write_bundle_yaml(artifact_dir: Path, artifact_name: str, environments: List[str]) -> Path:
+    files = sorted([str(p.relative_to(artifact_dir)).replace("\\", "/") for p in _collect_files(artifact_dir)])
+    env_map = {env.get("name"): env.get("order") for env in _load_environments() if isinstance(env, dict)}
+    env_items = [
+        {"name": env, "order": env_map.get(env)}
+        for env in environments
+    ]
+    env_items.sort(key=lambda item: item["order"] if item["order"] is not None else 9999)
+    lines = [
+        f"artifact: {artifact_name}",
+        "environments:",
+    ]
+    for item in env_items:
+        if item["order"] is None:
+            lines.append(f"  - name: {item['name']}")
+        else:
+            lines.append(f"  - name: {item['name']}")
+            lines.append(f"    order: {item['order']}")
+    lines.append("files:")
+    for path in files:
+        lines.append(f"  - {path}")
+    bundle_path = artifact_dir / "bundle.yml"
+    bundle_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return bundle_path
+
+
 def _commit_and_push(repo_path: Path, files: List[str], message: str):
     repo = git.Repo(repo_path)
     repo.git.checkout(DEFAULT_BRANCH)
@@ -329,6 +386,11 @@ async def login(payload: LoginRequest):
 @app.get("/api/projects")
 async def list_projects():
     return JSONResponse(await _fetch_projects())
+
+
+@app.get("/api/environments")
+async def list_environments():
+    return {"environments": _load_environments()}
 
 
 @app.get("/api/generations")
@@ -385,6 +447,19 @@ async def integrate(payload: IntegrateRequest):
 
     integrated_root = _integrate_files(gen_roots, folder_map, payload.files, payload.artifact_name)
     return JSONResponse(_build_tree(integrated_root))
+
+
+@app.post("/api/bundle")
+async def generate_bundle(payload: BundleRequest):
+    if not payload.artifact_name:
+        raise HTTPException(400, "artifact_name is required")
+    artifact_dir = _artifact_dir(payload.artifact_name)
+    if not artifact_dir.exists():
+        raise HTTPException(400, "artifact must be built before bundling")
+    if not payload.environments:
+        raise HTTPException(400, "environments are required")
+    _write_bundle_yaml(artifact_dir, payload.artifact_name, payload.environments)
+    return {"status": "bundle_created"}
 
 
 @app.post("/api/upload-sql")

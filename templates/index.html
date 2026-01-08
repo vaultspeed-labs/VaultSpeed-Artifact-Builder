@@ -3,15 +3,23 @@
 <head>
   <meta charset="utf-8">
   <title>VaultSpeed Artifact Builder</title>
+  <link rel="icon" href="/static/faviconV2.png" type="image/png">
   <style>
     :root { --bg:#f5f7fb; --panel:#fff; --accent:#1f6feb; --text:#0f172a; --muted:#6b7280; }
     body { font-family: Arial, sans-serif; background: var(--bg); margin:0; color: var(--text); }
-    header { padding: 1.25rem 1.75rem; background: var(--panel); box-shadow: 0 1px 4px rgba(0,0,0,0.08); position: sticky; top:0; display:flex; align-items:center; gap:1rem; }
+    header { padding: 1.25rem 1.75rem; background: var(--panel); box-shadow: 0 1px 4px rgba(0,0,0,0.08); position: sticky; top:0; display:flex; flex-direction:column; align-items:center; gap:.35rem; text-align:center; }
     header img { height: 44px; }
     main { padding: 1.75rem; max-width: 960px; margin: 0 auto; }
-    h1 { margin:0 0 .25rem 0; }
+    h1 { margin:0; color:#800080; }
     section { background: var(--panel); padding: 1.25rem; border-radius: 10px; box-shadow: 0 4px 16px rgba(0,0,0,0.05); margin-bottom: 1rem; }
-    button { background: var(--accent); color: #fff; border: none; padding: .6rem 1rem; border-radius: 8px; cursor: pointer; }
+    section h3 { color: #2E2860; }
+    .step-indicator { font-size: 0.95rem; color: var(--muted); }
+    .step-indicator span { padding: 0 .35rem; }
+    .step-indicator .active { color: #2E2860; font-weight: 700; }
+    .hint { display: none; color: var(--muted); margin-top: .5rem; }
+    .disabled { opacity: 0.6; }
+    .disabled .hint { display: block; }
+    button { background: #2E2860; color: #fff; border: none; padding: .6rem 1rem; border-radius: 8px; cursor: pointer; }
     button:disabled { opacity: .6; cursor: not-allowed; }
     select, input { padding: .5rem; border-radius: 6px; border: 1px solid #d4d7dc; min-width: 260px; }
     ul { list-style: none; padding-left: 1rem; }
@@ -22,14 +30,23 @@
 </head>
 <body>
   <header>
-    <img src="/static/vaultspeed-logo.svg" alt="VaultSpeed logo">
-    <h1>VaultSpeed Artifact Builder</h1>
-    <div class="muted">Login to VaultSpeed, select a generation, pick files, push to GitHub.</div>
+    <img src="/static/VaultspeedPicture1.png" alt="VaultSpeed logo"> 
+    <h1>Artifact Builder</h1>
+    <div class="step-indicator" id="step-indicator">
+      <span data-step="1">1 Login</span> ->
+      <span data-step="2">2 Project</span> ->
+      <span data-step="3">3 Generation</span> ->
+      <span data-step="4">4 Files</span> ->
+      <span data-step="5">5 Build</span> ->
+      <span data-step="6">6 Push</span>
+    </div>
+    <div class="muted">Login to VaultSpeed, select a generation, pick files, add custom SQL (optional) and push to your preferred GIT service.</div>
+    <button id="reset" style="margin-top:.5rem;">Reset</button>
   </header>
   <main>
-    <section>
-      <h3>0) Login to VaultSpeed</h3>
-      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+    <section id="step-login">
+      <h3>🔐 Login to VaultSpeed</h3>
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
         <input id="base-url" placeholder="VaultSpeed base URL" size="28">
         <input id="username" placeholder="Username" size="18">
         <input id="password" type="password" placeholder="Password" size="18">
@@ -38,65 +55,81 @@
       </div>
     </section>
 
-    <section>
-      <h3>1) Select project</h3>
-      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+    <section id="step-project">
+      <h3>📁 Select project</h3>
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
         <select id="project" style="min-width:320px;"></select>
         <span id="project-status" class="muted"></span>
       </div>
-      <div style="margin-top:.5rem;">
+      <div class="content" style="margin-top:.5rem;">
         <button id="load-projects">Load Project Generations</button>
       </div>
+      <div class="hint">Login to continue.</div>
     </section>
 
-    <section>
-      <h3>2) Select generation</h3>
-      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+    <section id="step-generation">
+      <h3>🧬 Select generation</h3>
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
         <select id="generation" multiple size="8" style="min-width:520px;"></select>
         <button id="load">Load files</button>
         <span id="gen-status" class="muted"></span>
       </div>
+      <div class="hint">Select a project to continue.</div>
     </section>
 
-    <section>
-      <h3>3) Pick files</h3>
-      <div id="files" class="muted">No generation loaded.</div>
+    <section id="step-files">
+      <h3>📂 Pick files</h3>
+      <div id="files" class="content muted">No generation loaded.</div>
+      <div class="hint">Select a generation to continue.</div>
     </section>
 
-    <section>
-      <h3>4) Build integrated artifact</h3>
-      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+    <section id="step-build">
+      <h3>🧩 Build integrated artifact</h3>
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
         <input id="artifact-name" placeholder="Artifact name (root folder)" size="30">
         <button id="integrate">Build Artifact</button>
         <span id="integrate-status" class="muted status"></span>
       </div>
+      <div class="hint">Pick files to continue.</div>
     </section>
 
-    <section>
-      <h3>5) Add custom SQL (optional)</h3>
-      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-bottom:.5rem;">
+    <section id="step-sql">
+      <h3>📝 Add custom SQL (optional)</h3>
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-bottom:.5rem;">
         <label class="muted" for="run-before-file">Run before:</label>
         <input id="run-before-file" type="file" accept=".sql" multiple>
         <button id="upload-before">Upload to run before</button>
         <span id="before-status" class="muted status"></span>
       </div>
-      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
         <label class="muted" for="run-after-file">Run after:</label>
         <input id="run-after-file" type="file" accept=".sql" multiple>
         <button id="upload-after">Upload to run after</button>
         <span id="after-status" class="muted status"></span>
       </div>
+      <div class="hint">Build an artifact to continue.</div>
     </section>
 
-    <section>
-      <h3>6) Push to GitHub</h3>
-      <div style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
-        <input id="repo" placeholder="GitHub repo (owner/name)" size="28">
+    <section id="step-bundle">
+      <h3>📦 Create bundle YAML (optional)</h3>
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <select id="environments" multiple size="4" style="min-width:240px;"></select>
+        <button id="bundle">Create bundle.yml</button>
+        <span id="bundle-status" class="muted status"></span>
+      </div>
+      <div class="hint">Build an artifact to continue.</div>
+    </section>
+
+    <section id="step-push">
+      <h3>🚀 Push to your preferred GIT service</h3>
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
+        <input id="repo" placeholder="GitHub repo https URL" size="32">
         <input id="token" type="password" placeholder="GitHub token" size="28">
         <input id="message" placeholder="Commit message" size="40">
         <button id="push">Push selection</button>
         <span id="push-status" class="muted status"></span>
       </div>
+      <div class="hint">Build an artifact to continue.</div>
     </section>
   </main>
 
@@ -111,6 +144,83 @@
     const integrateStatus = document.querySelector('#integrate-status');
     const beforeStatus = document.querySelector('#before-status');
     const afterStatus = document.querySelector('#after-status');
+    const bundleStatus = document.querySelector('#bundle-status');
+    const envSelect = document.querySelector('#environments');
+    const stepIndicator = document.querySelector('#step-indicator');
+
+    const appState = {
+      loginOk: false,
+      filesLoaded: false,
+      artifactBuilt: false
+    };
+
+    function setSectionDisabled(sectionId, disabled) {
+      const section = document.querySelector(`#${sectionId}`);
+      if (!section) return;
+      section.classList.toggle('disabled', disabled);
+      section.querySelectorAll('input, select, button, textarea').forEach(el => {
+        el.disabled = disabled;
+      });
+    }
+
+    function updateStepIndicator() {
+      let current = 1;
+      if (!appState.loginOk) {
+        current = 1;
+      } else if (!projectSelect.value) {
+        current = 2;
+      } else if (!genSelect.selectedOptions.length) {
+        current = 3;
+      } else if (!appState.filesLoaded) {
+        current = 4;
+      } else if (!appState.artifactBuilt) {
+        current = 5;
+      } else {
+        current = 6;
+      }
+      stepIndicator.querySelectorAll('span[data-step]').forEach(span => {
+        span.classList.toggle('active', Number(span.dataset.step) === current);
+      });
+    }
+
+    function updateUI() {
+      setSectionDisabled('step-project', !appState.loginOk);
+      setSectionDisabled('step-generation', !appState.loginOk || !projectSelect.value);
+      setSectionDisabled('step-files', !appState.loginOk || !projectSelect.value || !genSelect.selectedOptions.length);
+      setSectionDisabled('step-build', !appState.filesLoaded);
+      setSectionDisabled('step-sql', !appState.artifactBuilt);
+      setSectionDisabled('step-bundle', !appState.artifactBuilt);
+      setSectionDisabled('step-push', !appState.artifactBuilt);
+      updateStepIndicator();
+    }
+
+    function resetFlow() {
+      appState.loginOk = false;
+      appState.filesLoaded = false;
+      appState.artifactBuilt = false;
+      loginStatus.textContent = "";
+      projectStatus.textContent = "";
+      genStatus.textContent = "";
+      integrateStatus.textContent = "";
+      pushStatus.textContent = "";
+      beforeStatus.textContent = "";
+      afterStatus.textContent = "";
+      bundleStatus.textContent = "";
+      document.querySelector('#base-url').value = "";
+      document.querySelector('#username').value = "";
+      document.querySelector('#password').value = "";
+      document.querySelector('#artifact-name').value = "";
+      document.querySelector('#repo').value = "";
+      document.querySelector('#token').value = "";
+      document.querySelector('#message').value = "";
+      document.querySelector('#run-before-file').value = "";
+      document.querySelector('#run-after-file').value = "";
+      filesDiv.textContent = "No generation loaded.";
+      projectSelect.innerHTML = "";
+      genSelect.innerHTML = "";
+      envSelect.selectedIndex = -1;
+      updateUI();
+    }
 
     const renderTree = (node) => {
       const li = document.createElement('li');
@@ -155,9 +265,12 @@
       });
       if (!res.ok) {
         loginStatus.textContent = "Login failed";
+        appState.loginOk = false;
+        updateUI();
         return;
       }
       loginStatus.textContent = "Login successful";
+      appState.loginOk = true;
       loadProjects();
     }
 
@@ -166,6 +279,8 @@
       const res = await fetch('/api/projects');
       if (!res.ok) {
         projectStatus.textContent = "Failed to load projects (login required?)";
+        appState.loginOk = false;
+        updateUI();
         return;
       }
       const projects = await res.json();
@@ -176,9 +291,8 @@
       });
       projectSelect.innerHTML = projects.map(p => `<option value="${p.project_id}">${p.project_name || p.name || p.project_id}</option>`).join('');
       projectStatus.textContent = `Loaded ${projects.length} projects (A→Z)`;
-      if (projects.length) {
-        await loadGenerations();
-      }
+      appState.loginOk = true;
+      updateUI();
     }
 
     const parseDate = (val) => {
@@ -192,11 +306,13 @@
       const projectId = projectSelect.value;
       if (!projectId) {
         genStatus.textContent = "Select a project first.";
+        updateUI();
         return;
       }
       const res = await fetch(`/api/generations?project_id=${encodeURIComponent(projectId)}`);
       if (!res.ok) {
         genStatus.textContent = "Failed to load generations (login/project required?)";
+        updateUI();
         return;
       }
       let gens = await res.json();
@@ -211,6 +327,11 @@
         return `<option value="${id}">${label}</option>`;
       }).join('');
       genStatus.textContent = `Loaded ${gens.length} generations (sorted recent → old)`;
+      appState.filesLoaded = false;
+      appState.artifactBuilt = false;
+      filesDiv.textContent = "No generation loaded.";
+      integrateStatus.textContent = "";
+      updateUI();
     }
 
     async function loadFiles() {
@@ -227,6 +348,8 @@
       });
       if (!res.ok) {
         filesDiv.textContent = "Failed to load files";
+        appState.filesLoaded = false;
+        updateUI();
         return;
       }
       const tree = await res.json();
@@ -235,6 +358,9 @@
       filesDiv.innerHTML = "";
       filesDiv.append(ul);
       integrateStatus.textContent = "";
+      appState.filesLoaded = true;
+      appState.artifactBuilt = false;
+      updateUI();
     }
 
     async function pushSelection() {
@@ -300,18 +426,68 @@
           artifact_name: artifactName
         })
       });
-      integrateStatus.textContent = res.ok ? `Artifact "${artifactName}" built.` : "Failed to build artifact";
+      if (res.ok) {
+        integrateStatus.textContent = `Artifact "${artifactName}" built.`;
+        appState.artifactBuilt = true;
+      } else {
+        integrateStatus.textContent = "Failed to build artifact";
+        appState.artifactBuilt = false;
+      }
+      updateUI();
+    }
+
+    async function loadEnvironments() {
+      const res = await fetch('/api/environments');
+      if (!res.ok) {
+        return;
+      }
+      const data = await res.json();
+      const envs = data.environments || [];
+      envs.sort((a, b) => (a.order || 9999) - (b.order || 9999));
+      envSelect.innerHTML = envs.map(e => `<option value="${e.name}">${e.order}. ${e.name}</option>`).join('');
+    }
+
+    async function buildBundle() {
+      const artifactName = document.querySelector('#artifact-name').value;
+      const selectedEnvs = [...envSelect.selectedOptions].map(o => o.value);
+      if (!artifactName || selectedEnvs.length === 0) {
+        bundleStatus.textContent = "Set artifact name and select environments.";
+        return;
+      }
+      bundleStatus.textContent = "Creating bundle...";
+      const res = await fetch('/api/bundle', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ artifact_name: artifactName, environments: selectedEnvs })
+      });
+      bundleStatus.textContent = res.ok ? "bundle.yml created" : "Bundle creation failed";
     }
 
     document.querySelector('#load-projects').onclick = loadGenerations;
-    projectSelect.onchange = loadGenerations;
+    projectSelect.onchange = () => {
+      appState.filesLoaded = false;
+      appState.artifactBuilt = false;
+      filesDiv.textContent = "No generation loaded.";
+      integrateStatus.textContent = "";
+      updateUI();
+    };
+    genSelect.onchange = () => {
+      appState.filesLoaded = false;
+      appState.artifactBuilt = false;
+      filesDiv.textContent = "No generation loaded.";
+      integrateStatus.textContent = "";
+      updateUI();
+    };
     document.querySelector('#integrate').onclick = buildArtifact;
     document.querySelector('#upload-before').onclick = () => uploadFiles('run_before');
     document.querySelector('#upload-after').onclick = () => uploadFiles('run_after');
+    document.querySelector('#bundle').onclick = buildBundle;
     document.querySelector('#login').onclick = login;
     document.querySelector('#load').onclick = loadFiles;
     document.querySelector('#push').onclick = pushSelection;
-    loadProjects();
+    document.querySelector('#reset').onclick = resetFlow;
+    loadEnvironments();
+    updateUI();
   </script>
 </body>
 </html>

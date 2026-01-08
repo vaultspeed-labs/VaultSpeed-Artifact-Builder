@@ -8,6 +8,7 @@ Python/FastAPI web UI to browse VaultSpeed projects/generations, build an integr
 - Route generation outputs into `<artifact>/`, with DDL in `<artifact>/DDL/` and FMC in `<artifact>/FMC/`, stripping `<generationId>_` prefixes for DDL/FMC files.
 - Allow bulk selection via directory checkboxes in the file tree.
 - Let users add custom SQL uploads into `<artifact>/run_before/` and `<artifact>/run_after/`.
+- Optionally generate a `bundle.yml` containing artifact name, target environments, and file list (paths relative to the artifact root).
 - Build the integrated artifact locally and push it to GitHub (using env or UI-supplied repo/token), preserving the artifact folder structure.
 
 ## Setup
@@ -24,6 +25,7 @@ pip install -r requirements.txt
 4) Optional:
    - `WORK_ROOT`: workspace for downloads/integration/repo clones (default `./tmp`).
    - `DEFAULT_BRANCH`: branch to push (default `main`).
+   - `config/environments.json`: list of deploy environments for bundle generation.
 
 ## Run
 ```
@@ -35,4 +37,5 @@ Open `http://localhost:8000` and follow the steps:
 3) Select one or more generations and pick files (tree with folder multi-select).
 4) Build integrated artifact: enter an artifact name and build. Files go under `<artifact>/`, DDL generations under `<artifact>/DDL/`, FMC under `<artifact>/FMC/`; DDL/FMC filenames drop the `<generationId>_` prefix (e.g., `1731_x.sql` → `x.sql`).
 5) (Optional) Upload custom SQL: add files to `<artifact>/run_before/` or `<artifact>/run_after/` via the upload inputs.
-6) Push to GitHub: provide repo/token overrides if desired, set commit message, and push. If the artifact already exists locally, it is reused (including uploaded SQL).
+6) (Optional) Create `bundle.yml`: select environments and generate the bundle file under `<artifact>/bundle.yml`.
+7) Push to GitHub: provide repo/token overrides if desired, set commit message, and push. If the artifact already exists locally, it is reused (including uploaded SQL and bundle).
