@@ -56,7 +56,7 @@ class IntegrateRequest(BaseModel):
     artifact_name: str
 
 
-class BundleRequest(BaseModel):
+class ManifestRequest(BaseModel):
     artifact_name: str
     environments: List[str]
 
@@ -313,7 +313,10 @@ def _integrate_files(gen_roots: Dict[str, Path], folder_map: Dict[str, str], fil
         if src.is_dir():
             raise HTTPException(400, f"Directories cannot be selected directly: {rel}")
         folder = folder_map.get(gen_id) or ""
-        base = artifact_dir / folder if folder else artifact_dir
+        if folder == "ETL" and "DDL" in rel_path.parts:
+            base = artifact_dir / "DDL"
+        else:
+            base = artifact_dir / folder if folder else artifact_dir
         # Strip generation prefix from DDL/FMC filenames (e.g., 1731_x.sql -> x.sql)
         if folder in {"DDL", "FMC"} and rel_path.name.startswith(f"{gen_id}_"):
             new_name = rel_path.name[len(f"{gen_id}_") :]
@@ -330,7 +333,7 @@ def _collect_files(root: Path) -> List[Path]:
     return [p for p in root.rglob("*") if p.is_file()]
 
 
-def _write_bundle_yaml(artifact_dir: Path, artifact_name: str, environments: List[str]) -> Path:
+def _write_manifest_yaml(artifact_dir: Path, artifact_name: str, environments: List[str]) -> Path:
     files = sorted([str(p.relative_to(artifact_dir)).replace("\\", "/") for p in _collect_files(artifact_dir)])
     env_map = {env.get("name"): env.get("order") for env in _load_environments() if isinstance(env, dict)}
     env_items = [
@@ -351,9 +354,9 @@ def _write_bundle_yaml(artifact_dir: Path, artifact_name: str, environments: Lis
     lines.append("files:")
     for path in files:
         lines.append(f"  - {path}")
-    bundle_path = artifact_dir / "bundle.yml"
-    bundle_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return bundle_path
+    manifest_path = artifact_dir / "manifest.yml"
+    manifest_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return manifest_path
 
 
 def _commit_and_push(repo_path: Path, files: List[str], message: str):
@@ -444,22 +447,24 @@ async def integrate(payload: IntegrateRequest):
             folder_map[str(gid)] = "DDL"
         elif gen_type == "FMC":
             folder_map[str(gid)] = "FMC"
+        elif gen_type == "ETL":
+            folder_map[str(gid)] = "ETL"
 
     integrated_root = _integrate_files(gen_roots, folder_map, payload.files, payload.artifact_name)
     return JSONResponse(_build_tree(integrated_root))
 
 
-@app.post("/api/bundle")
-async def generate_bundle(payload: BundleRequest):
+@app.post("/api/manifest")
+async def generate_manifest(payload: ManifestRequest):
     if not payload.artifact_name:
         raise HTTPException(400, "artifact_name is required")
     artifact_dir = _artifact_dir(payload.artifact_name)
     if not artifact_dir.exists():
-        raise HTTPException(400, "artifact must be built before bundling")
+        raise HTTPException(400, "artifact must be built before manifest generation")
     if not payload.environments:
         raise HTTPException(400, "environments are required")
-    _write_bundle_yaml(artifact_dir, payload.artifact_name, payload.environments)
-    return {"status": "bundle_created"}
+    _write_manifest_yaml(artifact_dir, payload.artifact_name, payload.environments)
+    return {"status": "manifest_created"}
 
 
 @app.post("/api/upload-sql")
@@ -508,10 +513,12 @@ async def push_generation(payload: PushRequest):
             gen_roots[str(gid)] = _resolve_generation_root(gen_dir)
             info = await _get_generation_info(str(gid))
             gen_type = str(info.get("deploy_type") or info.get("target_type") or "").upper()
-            if gen_type == "DDL":
-                folder_map[str(gid)] = "DDL"
-            elif gen_type == "FMC":
-                folder_map[str(gid)] = "FMC"
+        if gen_type == "DDL":
+            folder_map[str(gid)] = "DDL"
+        elif gen_type == "FMC":
+            folder_map[str(gid)] = "FMC"
+        elif gen_type == "ETL":
+            folder_map[str(gid)] = "ETL"
 
         integrated_root = _integrate_files(gen_roots, folder_map, payload.files, payload.artifact_name)
     repo_path = _clone_repo(repo=payload.github_repo, token=payload.github_token)

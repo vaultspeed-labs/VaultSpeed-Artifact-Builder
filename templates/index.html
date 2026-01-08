@@ -110,12 +110,12 @@
       <div class="hint">Build an artifact to continue.</div>
     </section>
 
-    <section id="step-bundle">
-      <h3>📦 Create bundle YAML (optional)</h3>
+    <section id="step-manifest">
+      <h3>📦 Create manifest YAML (optional)</h3>
       <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
         <select id="environments" multiple size="4" style="min-width:240px;"></select>
-        <button id="bundle">Create bundle.yml</button>
-        <span id="bundle-status" class="muted status"></span>
+        <button id="manifest">Create manifest.yml</button>
+        <span id="manifest-status" class="muted status"></span>
       </div>
       <div class="hint">Build an artifact to continue.</div>
     </section>
@@ -144,7 +144,7 @@
     const integrateStatus = document.querySelector('#integrate-status');
     const beforeStatus = document.querySelector('#before-status');
     const afterStatus = document.querySelector('#after-status');
-    const bundleStatus = document.querySelector('#bundle-status');
+    const manifestStatus = document.querySelector('#manifest-status');
     const envSelect = document.querySelector('#environments');
     const stepIndicator = document.querySelector('#step-indicator');
 
@@ -189,7 +189,7 @@
       setSectionDisabled('step-files', !appState.loginOk || !projectSelect.value || !genSelect.selectedOptions.length);
       setSectionDisabled('step-build', !appState.filesLoaded);
       setSectionDisabled('step-sql', !appState.artifactBuilt);
-      setSectionDisabled('step-bundle', !appState.artifactBuilt);
+      setSectionDisabled('step-manifest', !appState.artifactBuilt);
       setSectionDisabled('step-push', !appState.artifactBuilt);
       updateStepIndicator();
     }
@@ -447,20 +447,20 @@
       envSelect.innerHTML = envs.map(e => `<option value="${e.name}">${e.order}. ${e.name}</option>`).join('');
     }
 
-    async function buildBundle() {
+    async function buildManifest() {
       const artifactName = document.querySelector('#artifact-name').value;
       const selectedEnvs = [...envSelect.selectedOptions].map(o => o.value);
       if (!artifactName || selectedEnvs.length === 0) {
-        bundleStatus.textContent = "Set artifact name and select environments.";
+        manifestStatus.textContent = "Set artifact name and select environments.";
         return;
       }
-      bundleStatus.textContent = "Creating bundle...";
-      const res = await fetch('/api/bundle', {
+      manifestStatus.textContent = "Creating manifest...";
+      const res = await fetch('/api/manifest', {
         method: 'POST',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({ artifact_name: artifactName, environments: selectedEnvs })
       });
-      bundleStatus.textContent = res.ok ? "bundle.yml created" : "Bundle creation failed";
+      manifestStatus.textContent = res.ok ? "manifest.yml created" : "Manifest creation failed";
     }
 
     document.querySelector('#load-projects').onclick = loadGenerations;
@@ -481,7 +481,7 @@
     document.querySelector('#integrate').onclick = buildArtifact;
     document.querySelector('#upload-before').onclick = () => uploadFiles('run_before');
     document.querySelector('#upload-after').onclick = () => uploadFiles('run_after');
-    document.querySelector('#bundle').onclick = buildBundle;
+    document.querySelector('#manifest').onclick = buildManifest;
     document.querySelector('#login').onclick = login;
     document.querySelector('#load').onclick = loadFiles;
     document.querySelector('#push').onclick = pushSelection;
