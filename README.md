@@ -12,17 +12,22 @@ Python/FastAPI web UI to browse VaultSpeed projects/generations, build an integr
 - Build the integrated artifact locally and push it to GitHub (using env or UI-supplied repo/token), preserving the artifact folder structure.
 
 ## Setup
-1) Install deps in your venv:
+1) Create and activate a virtual environment:
+```
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+```
+2) Install deps in your venv:
 ```
 pip install -r requirements.txt
 ```
-2) VaultSpeed auth:
+3) VaultSpeed auth:
    - Option A: set `VAULTSPEED_BASE_URL` and `VAULTSPEED_TOKEN` to skip UI login.
    - Option B: leave unset and login in the UI with base URL, username, password (token is stored in-app).
-3) GitHub:
+4) GitHub:
    - `GITHUB_TOKEN`: token with repo push rights.
    - `GITHUB_REPO`: default target `owner/name` (can be overridden in UI).
-4) Optional:
+5) Optional:
    - `WORK_ROOT`: workspace for downloads/integration/repo clones (default `./tmp`).
    - `DEFAULT_BRANCH`: branch to push (default `main`).
    - `config/environments.json`: list of deploy environments for manifest generation.
