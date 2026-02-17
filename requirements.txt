@@ -5,3 +5,4 @@ gitpython==3.1.43
 python-multipart==0.0.9
 Jinja2==3.1.6
 pydantic==2.9.2
+PyJWT[crypto]==2.10.1

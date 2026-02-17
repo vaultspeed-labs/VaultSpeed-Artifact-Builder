@@ -124,7 +124,20 @@
       <h3>🚀 Push to your preferred GIT service</h3>
       <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap;">
         <input id="repo" placeholder="GitHub repo https URL" size="32">
+        <select id="github-auth-mode" style="min-width:180px;">
+          <option value="token">GitHub User Token</option>
+          <option value="app">GitHub App</option>
+        </select>
+      </div>
+      <div id="token-auth-fields" class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-top:.5rem;">
         <input id="token" type="password" placeholder="GitHub token" size="28">
+      </div>
+      <div id="app-auth-fields" class="content" style="display:none; gap:.75rem; align-items:center; flex-wrap:wrap; margin-top:.5rem;">
+        <input id="app-id" placeholder="GitHub App ID" size="20">
+        <input id="installation-id" placeholder="Installation ID" size="20">
+        <textarea id="app-private-key" placeholder="GitHub App private key (PEM)" rows="4" style="min-width:420px; padding:.5rem; border-radius:6px; border:1px solid #d4d7dc;"></textarea>
+      </div>
+      <div class="content" style="display:flex; gap:.75rem; align-items:center; flex-wrap:wrap; margin-top:.5rem;">
         <input id="message" placeholder="Commit message" size="40">
         <button id="push">Push selection</button>
         <span id="push-status" class="muted status"></span>
@@ -212,6 +225,10 @@
       document.querySelector('#artifact-name').value = "";
       document.querySelector('#repo').value = "";
       document.querySelector('#token').value = "";
+      document.querySelector('#github-auth-mode').value = "token";
+      document.querySelector('#app-id').value = "";
+      document.querySelector('#installation-id').value = "";
+      document.querySelector('#app-private-key').value = "";
       document.querySelector('#message').value = "";
       document.querySelector('#run-before-file').value = "";
       document.querySelector('#run-after-file').value = "";
@@ -219,7 +236,14 @@
       projectSelect.innerHTML = "";
       genSelect.innerHTML = "";
       envSelect.selectedIndex = -1;
+      updateGitHubAuthMode();
       updateUI();
+    }
+
+    function updateGitHubAuthMode() {
+      const mode = document.querySelector('#github-auth-mode').value;
+      document.querySelector('#token-auth-fields').style.display = mode === 'token' ? 'flex' : 'none';
+      document.querySelector('#app-auth-fields').style.display = mode === 'app' ? 'flex' : 'none';
     }
 
     const renderTree = (node) => {
@@ -367,6 +391,7 @@
       const selectedGenIds = [...genSelect.selectedOptions].map(o => o.value);
       const checked = [...document.querySelectorAll('input[data-type="file"]:checked')].map(cb => cb.value);
       const artifactName = document.querySelector('#artifact-name').value;
+      const githubAuthMode = document.querySelector('#github-auth-mode').value;
       if (!selectedGenIds.length || checked.length === 0 || !artifactName) {
         pushStatus.textContent = "Select generations, files, and set an artifact name.";
         return;
@@ -380,7 +405,11 @@
           files: checked,
           message: document.querySelector('#message').value,
           github_repo: document.querySelector('#repo').value || undefined,
+          github_auth_mode: githubAuthMode,
           github_token: document.querySelector('#token').value || undefined,
+          github_app_id: document.querySelector('#app-id').value || undefined,
+          github_app_installation_id: document.querySelector('#installation-id').value || undefined,
+          github_app_private_key: document.querySelector('#app-private-key').value || undefined,
           artifact_name: artifactName
         })
       });
@@ -486,7 +515,9 @@
     document.querySelector('#load').onclick = loadFiles;
     document.querySelector('#push').onclick = pushSelection;
     document.querySelector('#reset').onclick = resetFlow;
+    document.querySelector('#github-auth-mode').onchange = updateGitHubAuthMode;
     loadEnvironments();
+    updateGitHubAuthMode();
     updateUI();
   </script>
 </body>

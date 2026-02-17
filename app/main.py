@@ -2,12 +2,16 @@ import json
 import os
 import shutil
 import threading
+import time
 import zipfile
+from calendar import timegm
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Union
 
 import git
 import httpx
+import jwt
 from fastapi import File, FastAPI, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
@@ -18,6 +22,10 @@ VAULTSPEED_BASE_URL = os.getenv("VAULTSPEED_BASE_URL", "").rstrip("/")
 VAULTSPEED_TOKEN = os.getenv("VAULTSPEED_TOKEN", "")
 GITHUB_TOKEN = os.getenv("GITHUB_TOKEN", "")
 GITHUB_REPO = os.getenv("GITHUB_REPO", "")
+GITHUB_AUTH_MODE = os.getenv("GITHUB_AUTH_MODE", "token").strip().lower() or "token"
+GITHUB_APP_ID = os.getenv("GITHUB_APP_ID", "")
+GITHUB_APP_INSTALLATION_ID = os.getenv("GITHUB_APP_INSTALLATION_ID", "")
+GITHUB_APP_PRIVATE_KEY = os.getenv("GITHUB_APP_PRIVATE_KEY", "")
 WORK_ROOT = Path(os.getenv("WORK_ROOT", "./tmp")).resolve()
 DEFAULT_BRANCH = os.getenv("DEFAULT_BRANCH", "main")
 
@@ -36,7 +44,11 @@ class PushRequest(BaseModel):
     files: List[str]
     message: Optional[str] = "VaultSpeed generation import"
     github_repo: Optional[str] = None
+    github_auth_mode: Optional[str] = None
     github_token: Optional[str] = None
+    github_app_id: Optional[str] = None
+    github_app_installation_id: Optional[str] = None
+    github_app_private_key: Optional[str] = None
     artifact_name: Optional[str] = None
 
 
@@ -77,6 +89,18 @@ def _load_environments() -> List[Dict]:
 
 
 _vaultspeed_lock = threading.Lock()
+_github_app_token_lock = threading.Lock()
+_github_app_token_cache: Dict[str, Dict[str, Union[float, str]]] = {}
+
+
+@dataclass
+class GitHubAuth:
+    mode: str
+    repo_url: str
+    token: Optional[str] = None
+    app_id: Optional[str] = None
+    installation_id: Optional[str] = None
+    private_key: Optional[str] = None
 
 
 def _set_vaultspeed_auth(base_url: str, token: str):
@@ -238,26 +262,133 @@ def _build_tree(root: Path, prefix: str = "") -> Dict:
 
 
 def _normalize_repo(repo: Optional[str]) -> str:
-    if not repo:
-        return GITHUB_REPO
-    repo = repo.strip()
-    if repo.startswith("http://") or repo.startswith("https://"):
-        return repo
-    return f"https://github.com/{repo}"
-
-
-def _clone_repo(repo: Optional[str] = None, token: Optional[str] = None) -> Path:
-    repo_to_use = _normalize_repo(repo)
-    token_to_use = token or GITHUB_TOKEN
-    if not token_to_use or not repo_to_use:
-        raise HTTPException(500, "GITHUB_TOKEN or GITHUB_REPO missing")
-    _safe_rmtree(REPO_ROOT)
-    if repo_to_use.startswith("http://") or repo_to_use.startswith("https://"):
-        repo_url = repo_to_use
+    repo_val = (repo or GITHUB_REPO or "").strip()
+    if not repo_val:
+        return ""
+    if repo_val.startswith("http://") or repo_val.startswith("https://"):
+        normalized = repo_val.rstrip("/")
     else:
-        repo_url = f"https://github.com/{repo_to_use}.git"
+        normalized = f"https://github.com/{repo_val.strip('/')}"
+    if normalized.startswith("https://") and not normalized.endswith(".git"):
+        normalized = f"{normalized}.git"
+    return normalized
+
+
+def _normalize_private_key(raw_key: str) -> str:
+    key = raw_key.strip()
+    if "-----BEGIN" not in key and "\\n" not in key:
+        maybe_path = Path(key)
+        if maybe_path.exists() and maybe_path.is_file():
+            key = maybe_path.read_text(encoding="utf-8")
+    key = key.replace("\\n", "\n").strip()
+    if "-----BEGIN" not in key:
+        raise HTTPException(400, "GitHub App private key is invalid")
+    return key
+
+
+def _build_github_app_jwt(app_id: str, private_key: str) -> str:
+    now = int(time.time())
+    payload = {
+        "iat": now - 60,
+        "exp": now + 540,
+        "iss": app_id,
+    }
+    return jwt.encode(payload, private_key, algorithm="RS256")
+
+
+def _github_app_cache_key(app_id: str, installation_id: str) -> str:
+    return f"{app_id}:{installation_id}"
+
+
+def _get_github_app_installation_token(
+    app_id: str,
+    installation_id: str,
+    private_key: str,
+    force_refresh: bool = False,
+) -> str:
+    cache_key = _github_app_cache_key(app_id, installation_id)
+    now = int(time.time())
+    with _github_app_token_lock:
+        cached = _github_app_token_cache.get(cache_key)
+        if (
+            not force_refresh
+            and cached
+            and isinstance(cached.get("expires_at"), (int, float))
+            and int(cached["expires_at"]) - now > 120
+        ):
+            return str(cached["token"])
+
+    app_jwt = _build_github_app_jwt(app_id, private_key)
+    url = f"https://api.github.com/app/installations/{installation_id}/access_tokens"
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "Authorization": f"Bearer {app_jwt}",
+        "X-GitHub-Api-Version": "2022-11-28",
+    }
+    with httpx.Client(timeout=30) as client:
+        resp = client.post(url, headers=headers)
+    if resp.status_code != 201:
+        raise HTTPException(resp.status_code, f"GitHub App token request failed: {resp.text}")
+    payload = resp.json()
+    token = payload.get("token")
+    expires_at_raw = payload.get("expires_at")
+    if not token or not expires_at_raw:
+        raise HTTPException(500, "GitHub App token response missing token or expires_at")
+    try:
+        expires_at = int(timegm(time.strptime(expires_at_raw, "%Y-%m-%dT%H:%M:%SZ")))
+    except ValueError:
+        expires_at = now + 300
+    with _github_app_token_lock:
+        _github_app_token_cache[cache_key] = {"token": token, "expires_at": expires_at}
+    return token
+
+
+def _build_authenticated_repo_url(repo_url: str, token: str) -> str:
     if repo_url.startswith("https://"):
-        repo_url = repo_url.replace("https://", f"https://{token_to_use}:x-oauth-basic@")
+        return repo_url.replace("https://", f"https://{token}:x-oauth-basic@", 1)
+    raise HTTPException(400, "Only HTTPS repositories are supported for authenticated pushes")
+
+
+def _resolve_github_auth(payload: PushRequest) -> GitHubAuth:
+    repo_url = _normalize_repo(payload.github_repo)
+    if not repo_url:
+        raise HTTPException(500, "GITHUB_REPO missing")
+
+    mode = (payload.github_auth_mode or GITHUB_AUTH_MODE or "token").strip().lower()
+    if mode not in {"token", "app"}:
+        raise HTTPException(400, "github_auth_mode must be either 'token' or 'app'")
+
+    if mode == "token":
+        token = (payload.github_token or GITHUB_TOKEN or "").strip()
+        if not token:
+            raise HTTPException(500, "GITHUB_TOKEN missing for token authentication mode")
+        return GitHubAuth(mode=mode, repo_url=repo_url, token=token)
+
+    app_id = (payload.github_app_id or GITHUB_APP_ID or "").strip()
+    installation_id = (payload.github_app_installation_id or GITHUB_APP_INSTALLATION_ID or "").strip()
+    private_key_raw = (payload.github_app_private_key or GITHUB_APP_PRIVATE_KEY or "").strip()
+    if not app_id or not installation_id or not private_key_raw:
+        raise HTTPException(
+            500,
+            "GITHUB_APP_ID, GITHUB_APP_INSTALLATION_ID, and GITHUB_APP_PRIVATE_KEY are required for app mode",
+        )
+    private_key = _normalize_private_key(private_key_raw)
+    token = _get_github_app_installation_token(app_id, installation_id, private_key)
+    return GitHubAuth(
+        mode=mode,
+        repo_url=repo_url,
+        token=token,
+        app_id=app_id,
+        installation_id=installation_id,
+        private_key=private_key,
+    )
+
+
+def _clone_repo(auth: GitHubAuth) -> Path:
+    if not auth.token:
+        raise HTTPException(500, "Missing GitHub access token")
+    _safe_rmtree(REPO_ROOT)
+    repo_url = _build_authenticated_repo_url(auth.repo_url, auth.token)
     repo = git.Repo.clone_from(repo_url, REPO_ROOT, branch=DEFAULT_BRANCH)
     return Path(repo.working_tree_dir)
 
@@ -359,15 +490,43 @@ def _write_manifest_yaml(artifact_dir: Path, artifact_name: str, environments: L
     return manifest_path
 
 
-def _commit_and_push(repo_path: Path, files: List[str], message: str):
+def _refresh_origin_token_if_needed(repo: git.Repo, auth: GitHubAuth):
+    if auth.mode != "app":
+        return
+    if not auth.app_id or not auth.installation_id or not auth.private_key:
+        raise HTTPException(500, "GitHub App credentials missing while refreshing token")
+    auth.token = _get_github_app_installation_token(
+        auth.app_id,
+        auth.installation_id,
+        auth.private_key,
+    )
+    repo.remote(name="origin").set_url(_build_authenticated_repo_url(auth.repo_url, auth.token))
+
+
+def _commit_and_push(repo_path: Path, files: List[str], message: str, auth: GitHubAuth):
     repo = git.Repo(repo_path)
+    _refresh_origin_token_if_needed(repo, auth)
     repo.git.checkout(DEFAULT_BRANCH)
     repo.git.pull()
     for rel in files:
         repo.git.add(rel)
     if repo.is_dirty(index=True, working_tree=True, untracked_files=True):
         repo.index.commit(message)
-        repo.remote(name="origin").push()
+        _refresh_origin_token_if_needed(repo, auth)
+        try:
+            repo.remote(name="origin").push()
+        except git.exc.GitCommandError as exc:
+            if auth.mode == "app" and "Authentication failed" in str(exc):
+                auth.token = _get_github_app_installation_token(
+                    auth.app_id or "",
+                    auth.installation_id or "",
+                    auth.private_key or "",
+                    force_refresh=True,
+                )
+                repo.remote(name="origin").set_url(_build_authenticated_repo_url(auth.repo_url, auth.token))
+                repo.remote(name="origin").push()
+            else:
+                raise
     else:
         raise HTTPException(400, "No changes to commit")
 
@@ -513,19 +672,25 @@ async def push_generation(payload: PushRequest):
             gen_roots[str(gid)] = _resolve_generation_root(gen_dir)
             info = await _get_generation_info(str(gid))
             gen_type = str(info.get("deploy_type") or info.get("target_type") or "").upper()
-        if gen_type == "DDL":
-            folder_map[str(gid)] = "DDL"
-        elif gen_type == "FMC":
-            folder_map[str(gid)] = "FMC"
-        elif gen_type == "ETL":
-            folder_map[str(gid)] = "ETL"
+            if gen_type == "DDL":
+                folder_map[str(gid)] = "DDL"
+            elif gen_type == "FMC":
+                folder_map[str(gid)] = "FMC"
+            elif gen_type == "ETL":
+                folder_map[str(gid)] = "ETL"
 
         integrated_root = _integrate_files(gen_roots, folder_map, payload.files, payload.artifact_name)
-    repo_path = _clone_repo(repo=payload.github_repo, token=payload.github_token)
+    auth = _resolve_github_auth(payload)
+    repo_path = _clone_repo(auth)
     for file_path in _collect_files(integrated_root):
         rel = file_path.relative_to(integrated_root.parent)  # include artifact folder
         dest = repo_path / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(file_path, dest)
-    _commit_and_push(repo_path, [str(p.relative_to(repo_path)) for p in _collect_files(repo_path)], payload.message or "VaultSpeed generation import")
+    _commit_and_push(
+        repo_path,
+        [str(p.relative_to(repo_path)) for p in _collect_files(repo_path)],
+        payload.message or "VaultSpeed generation import",
+        auth,
+    )
     return {"status": "pushed"}

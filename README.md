@@ -9,14 +9,21 @@ Python/FastAPI web UI to browse VaultSpeed projects/generations, build an integr
 - Allow bulk selection via directory checkboxes in the file tree.
 - Let users add custom SQL uploads into `<artifact>/run_before/` and `<artifact>/run_after/`.
 - Optionally generate a `manifest.yml` containing artifact name, target environments, and file list (paths relative to the artifact root).
-- Build the integrated artifact locally and push it to GitHub (using env or UI-supplied repo/token), preserving the artifact folder structure.
+- Build the integrated artifact locally and push it to GitHub (using env or UI-supplied credentials), preserving the artifact folder structure.
 
 ## Setup
-1) Create and activate a virtual environment:
+1) Create and activate a virtual environment (windows):
 ```
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 ```
+1) Create and activate a virtual environment (mac):
+   ```bash
+   python3 -m venv venv
+   source venv/bin/activate 
+   ```
+
+
 2) Install deps in your venv:
 ```
 pip install -r requirements.txt
@@ -25,8 +32,15 @@ pip install -r requirements.txt
    - Option A: set `VAULTSPEED_BASE_URL` and `VAULTSPEED_TOKEN` to skip UI login.
    - Option B: leave unset and login in the UI with base URL, username, password (token is stored in-app).
 4) GitHub:
-   - `GITHUB_TOKEN`: token with repo push rights.
-   - `GITHUB_REPO`: default target `owner/name` (can be overridden in UI).
+   - `GITHUB_REPO`: default target `owner/name` or full `https://github.com/owner/name.git` (can be overridden in UI).
+   - Choose auth mode with `GITHUB_AUTH_MODE` (`token` or `app`, default `token`).
+   - For `token` mode:
+     - `GITHUB_TOKEN`: token with repo push rights.
+   - For `app` mode:
+     - `GITHUB_APP_ID`: GitHub App ID.
+     - `GITHUB_APP_INSTALLATION_ID`: target installation ID.
+     - `GITHUB_APP_PRIVATE_KEY`: PEM private key content (supports escaped `\n`) or path to PEM file.
+     - The app installation token is generated automatically and refreshed for short-lived token flows.
 5) Optional:
    - `WORK_ROOT`: workspace for downloads/integration/repo clones (default `./tmp`).
    - `DEFAULT_BRANCH`: branch to push (default `main`).
@@ -43,7 +57,7 @@ Open `http://localhost:8000` and follow the steps:
 4) Build integrated artifact: enter an artifact name and build. Files go under `<artifact>/`, DDL under `<artifact>/DDL/`, FMC under `<artifact>/FMC/`, ETL under `<artifact>/ETL/` (ETL paths containing `DDL` are routed to `<artifact>/DDL/`). DDL/FMC filenames drop the `<generationId>_` prefix (e.g., `1731_x.sql` -> `x.sql`).
 5) (Optional) Upload custom SQL: add files to `<artifact>/run_before/` or `<artifact>/run_after/` via the upload inputs.
 6) (Optional) Create `manifest.yml`: select environments and generate the manifest file under `<artifact>/manifest.yml`.
-7) Push to GitHub: provide repo/token overrides if desired, set commit message, and push. If the artifact already exists locally, it is reused (including uploaded SQL and manifest).
+7) Push to GitHub: choose auth mode in the UI (`GitHub User Token` or `GitHub App`) and provide overrides if desired, set commit message, and push. If the artifact already exists locally, it is reused (including uploaded SQL and manifest).
 
 
 ## Ideas
