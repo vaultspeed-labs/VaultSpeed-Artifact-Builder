@@ -1,0 +1,19 @@
+services:
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    ports:
+      - "8000:8000"
+    environment:
+      WORK_ROOT: /tmp
+      VAULTSPEED_BASE_URL: ${VAULTSPEED_BASE_URL:-}
+      VAULTSPEED_TOKEN: ${VAULTSPEED_TOKEN:-}
+      GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      GITHUB_REPO: ${GITHUB_REPO:-}
+      GITHUB_AUTH_MODE: ${GITHUB_AUTH_MODE:-token}
+      GITHUB_APP_ID: ${GITHUB_APP_ID:-}
+      GITHUB_APP_INSTALLATION_ID: ${GITHUB_APP_INSTALLATION_ID:-}
+      GITHUB_APP_PRIVATE_KEY: ${GITHUB_APP_PRIVATE_KEY:-}
+      DEFAULT_BRANCH: ${DEFAULT_BRANCH:-main}
