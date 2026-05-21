@@ -1,0 +1,15 @@
+.git
+.github
+.gitignore
+.dockerignore
+docker-compose.yaml
+Dockerfile
+README.md
+*.md
+*.code-workspace
+__pycache__
+*.pyc
+.pytest_cache
+tmp/
+venv/
+.venv/
